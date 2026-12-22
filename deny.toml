@@ -1,0 +1,16 @@
+# cargo-deny configuration. The CI job runs `cargo deny check advisories`.
+#
+# Every entry under `ignore` is an advisory with no fix available in the pinned tree yet; each one
+# carries its reason so the next person can re-check instead of copying the list forever.
+
+[advisories]
+# Configuration schema version (cargo-deny 0.14+).
+version = 2
+
+# `rsa` (pulled in by `russh` for SSH RSA keys) is flagged by RUSTSEC-2023-0071 ("Marvin Attack").
+# There is no fixed release: the advisory targets RSA *private-key decryption* timing, while the
+# SSH client here uses RSA for public-key operations and signatures. Remove this entry when russh
+# moves off `rsa` 0.10 or upstream ships a fix.
+ignore = [
+    "RUSTSEC-2023-0071",
+]
