@@ -12,6 +12,9 @@ on:
 
 permissions:
   contents: read
+  # rustsec/audit-check uploads its report as a check run. Without this it fails with
+  # "Resource not accessible by integration" even when the audit itself succeeded.
+  checks: write
 
 jobs:
   audit:
