@@ -45,6 +45,10 @@ const HEADER_LEN: usize = 20;
 pub const DATA_CHUNK_LIMIT: usize = 4 * 1024 * 1024;
 /// zstd compression level. 3 is the library default and already much faster than gzip.
 pub const COMPRESSION_LEVEL: i32 = 3;
+/// Hard caps for lengths read from an archive. A backup is untrusted input: without them a
+/// corrupted or hostile header could ask for a multi-gigabyte allocation before any data is read.
+const MAX_MANIFEST_LEN: u64 = 8 * 1024 * 1024;
+const MAX_CHUNK_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -459,9 +463,29 @@ pub fn read_backup_selected(
 /// Read and decompress every chunk of one object, joining them with newlines.
 fn read_object_data(file: &mut File, meta: &BackupObjectMeta) -> Result<String> {
     let mut data = String::new();
+    let file_len = file.metadata()?.len();
     for (index, chunk) in meta.chunks.iter().enumerate() {
+        let compressed_len = u64::from(chunk.compressed_len);
+        let uncompressed_len = u64::from(chunk.uncompressed_len);
+        if compressed_len == 0
+            || compressed_len > MAX_CHUNK_BYTES
+            || uncompressed_len > MAX_CHUNK_BYTES
+        {
+            return Err(BackupError::Format(format!(
+                "{} has a chunk with an out-of-range size",
+                meta.name
+            )));
+        }
+        // The offset and length come from the manifest: check them against the real file before
+        // seeking/allocating, so a hostile archive cannot ask for a huge buffer or read past EOF.
+        if chunk.offset > file_len || chunk.offset + compressed_len > file_len {
+            return Err(BackupError::Format(format!(
+                "{} has a chunk outside the file",
+                meta.name
+            )));
+        }
         file.seek(SeekFrom::Start(chunk.offset))?;
-        let mut compressed = vec![0u8; chunk.compressed_len as usize];
+        let mut compressed = vec![0u8; compressed_len as usize];
         file.read_exact(&mut compressed)?;
         if sha1_hex(&compressed) != chunk.checksum {
             return Err(BackupError::Format(format!(
@@ -469,7 +493,7 @@ fn read_object_data(file: &mut File, meta: &BackupObjectMeta) -> Result<String> 
                 meta.name, chunk.offset
             )));
         }
-        let bytes = decompress(&compressed, chunk.uncompressed_len as usize)?;
+        let bytes = decompress(&compressed, uncompressed_len as usize)?;
         let text = String::from_utf8(bytes)
             .map_err(|_| BackupError::Format(format!("{} data is not UTF-8", meta.name)))?;
         if index > 0 {
@@ -650,10 +674,31 @@ fn read_manifest_from(file: &mut File) -> Result<BackupManifest> {
         header[19],
     ]);
 
+    // Every length below comes from the file being read. Check it against the real file size and
+    // hard caps before allocating, so a corrupt or hostile archive cannot request gigabytes or
+    // read past the end of the file.
+    let file_len = file.metadata()?.len();
+    if manifest_offset < HEADER_LEN as u64 || manifest_offset >= file_len {
+        return Err(BackupError::Format(
+            "manifest offset is outside the file".to_string(),
+        ));
+    }
+
     file.seek(SeekFrom::Start(manifest_offset))?;
     let mut length = [0u8; 4];
     file.read_exact(&mut length)?;
-    let mut manifest_json = vec![0u8; u32::from_le_bytes(length) as usize];
+    let manifest_len = u64::from(u32::from_le_bytes(length));
+    if manifest_len == 0 || manifest_len > MAX_MANIFEST_LEN {
+        return Err(BackupError::Format(format!(
+            "manifest length {manifest_len} is out of range"
+        )));
+    }
+    if manifest_offset + 4 + manifest_len > file_len {
+        return Err(BackupError::Format(
+            "manifest extends past the end of the file".to_string(),
+        ));
+    }
+    let mut manifest_json = vec![0u8; manifest_len as usize];
     file.read_exact(&mut manifest_json)?;
     Ok(serde_json::from_slice(&manifest_json)?)
 }

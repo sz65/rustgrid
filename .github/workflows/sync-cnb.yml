@@ -94,6 +94,8 @@ jobs:
         if: steps.token.outputs.enabled == 'true'
         env:
           TAG: ${{ inputs.tag }}
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           node tools/release/make-manifest.mjs \
@@ -101,7 +103,8 @@ jobs:
             --tag "$TAG" \
             --version "${TAG#v}" \
             --base-url "https://cnb.cool/${CNB_REPOSITORY}/-/releases/download/${TAG}/" \
-            --out dist/latest.json
+            --out dist/latest.json \
+            --require-signature
 
       - name: Upload the release and its assets
         if: steps.token.outputs.enabled == 'true'

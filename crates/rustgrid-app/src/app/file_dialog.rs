@@ -14,6 +14,10 @@ use rfd::AsyncFileDialog;
 
 /// The file-type filters an open dialog should offer: the caller's specific type first, then an
 /// "All Files" escape hatch so a valid file with an unexpected extension can still be picked.
+///
+/// macOS drops these filters on purpose (see the module comment), so only the tests use this
+/// function there.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub(super) fn open_dialog_filters<'a>(
     filter_name: &'a str,
     extensions: &'a [&'a str],

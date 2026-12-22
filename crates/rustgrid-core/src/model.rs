@@ -52,7 +52,7 @@ pub struct ConnectionProfile {
     pub settings: ConnectionOptions,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ConnectionConfig {
     pub driver: DriverId,
     pub host: String,
@@ -62,6 +62,45 @@ pub struct ConnectionConfig {
     pub database: Option<String>,
     pub options: BTreeMap<String, String>,
     pub settings: ConnectionOptions,
+}
+
+/// Hand-written so a config logged or captured in a crash report never contains the password or a
+/// credential-bearing option (an ODBC connection string carries `PWD=`).
+impl std::fmt::Debug for ConnectionConfig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let options = self
+            .options
+            .iter()
+            .map(|(key, value)| {
+                let lower = key.to_ascii_lowercase();
+                let sensitive = lower.contains("password")
+                    || lower.contains("pwd")
+                    || lower.contains("passphrase")
+                    || lower.contains("secret")
+                    || lower.contains("token")
+                    || lower.contains("connection_string");
+                (
+                    key.as_str(),
+                    if sensitive {
+                        "<redacted>"
+                    } else {
+                        value.as_str()
+                    },
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        formatter
+            .debug_struct("ConnectionConfig")
+            .field("driver", &self.driver)
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("database", &self.database)
+            .field("options", &options)
+            .field("settings", &self.settings)
+            .finish()
+    }
 }
 
 /// A named SQL query saved by the user. Queries are filed under a connection (by profile id, so

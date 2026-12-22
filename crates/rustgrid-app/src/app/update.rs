@@ -13,13 +13,14 @@
 //! The asset names produced by the release workflow must contain the running platform tag (see
 //! [`PLATFORM`]), otherwise `self_update` cannot pick the right download. The macOS archives carry an
 //! app bundle rather than a bare executable, so installing one picks between `self_update`'s two
-//! layouts — see [`configure_macos_layout`].
+//! layouts — see [`configure_macos_layout_manifest`].
 
 use super::options::{section_label, setting_row, settings_card};
 use super::toolbar::{GITHUB_URL, open_in_browser};
 use super::*;
 use gpui_kit::base::SelectableText;
 use std::io::Read as _;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The GitHub repository whose Releases are checked.
@@ -39,6 +40,139 @@ const CNB_MANIFEST: &str =
 
 /// How long a manifest fetch may take before the next source is tried.
 const UPDATE_SOURCE_TIMEOUT: Duration = Duration::from_secs(10);
+
+// ---------------------------------------------------------------------------------------------
+// Signed manifest
+// ---------------------------------------------------------------------------------------------
+
+/// Ed25519 public key that signs `latest.json` (see `tools/release/make-manifest.mjs`). Its private
+/// half lives in the release workflows' `UPDATE_SIGNING_KEY` secret. The updater refuses to install
+/// anything whose manifest does not verify against this key, so a compromised release host, mirror
+/// or account cannot ship an arbitrary binary.
+const UPDATE_PUBLIC_KEY: &str = "fc74aRFQ60ukvICFWz6bUoJ8zhU8Clkq5vdGAFg+XUs=";
+
+/// The manifest and its signature are small JSON/base64 documents.
+const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_SIGNATURE_BYTES: u64 = 4 * 1024;
+
+/// A `self_update` transport that answers the manifest URL with the bytes that were just verified
+/// and forwards every other request (the archive) to the real client. Because the archive digest
+/// comes from the verified manifest, the signature covers the whole install.
+struct PinnedClient {
+    inner: self_update::http_client::UreqClient,
+    manifest_url: String,
+    manifest: Arc<Vec<u8>>,
+}
+
+impl PinnedClient {
+    fn new(url: &str, manifest: Vec<u8>) -> Self {
+        Self {
+            inner: self_update::http_client::UreqClient::default(),
+            manifest_url: url.to_string(),
+            manifest: Arc::new(manifest),
+        }
+    }
+}
+
+impl self_update::http_client::HttpClient for PinnedClient {
+    fn get(
+        &self,
+        url: &str,
+        headers: &self_update::http_client::HeaderMap,
+        timeout: Option<Duration>,
+    ) -> self_update::Result<Box<dyn self_update::http_client::HttpResponse>> {
+        if url == self.manifest_url {
+            return Ok(Box::new(MemoryResponse {
+                headers: self_update::http_client::HeaderMap::new(),
+                body: (*self.manifest).clone(),
+            }));
+        }
+        self.inner.get(url, headers, timeout)
+    }
+}
+
+/// An in-memory response for the verified manifest.
+struct MemoryResponse {
+    headers: self_update::http_client::HeaderMap,
+    body: Vec<u8>,
+}
+
+impl self_update::http_client::HttpResponse for MemoryResponse {
+    fn headers(&self) -> &self_update::http_client::HeaderMap {
+        &self.headers
+    }
+
+    fn body(self: Box<Self>) -> Box<dyn std::io::Read> {
+        Box::new(std::io::Cursor::new(self.body))
+    }
+}
+
+/// Download `url` and its `.sig`, verify the signature against [`UPDATE_PUBLIC_KEY`], and return
+/// the verified bytes. Missing or invalid signatures are a hard failure: HTTPS alone does not
+/// authenticate the publisher.
+fn signed_manifest(url: &str) -> Result<Vec<u8>, String> {
+    let body = fetch_bytes(url, MAX_MANIFEST_BYTES)?;
+    let signature_url = format!("{url}.sig");
+    let signature = fetch_bytes(&signature_url, MAX_SIGNATURE_BYTES).map_err(|error| {
+        format!("{error} (this release has no signed updater manifest; download it manually)")
+    })?;
+    verify_manifest_signature(&body, &signature)?;
+    Ok(body)
+}
+
+/// Verify a detached base64 Ed25519 signature over the raw manifest bytes.
+fn verify_manifest_signature(body: &[u8], signature: &[u8]) -> Result<(), String> {
+    use base64::Engine as _;
+    use ed25519_dalek::{Signature, VerifyingKey};
+
+    let signature_text = std::str::from_utf8(signature)
+        .map_err(|_| "the updater signature is not UTF-8".to_string())?;
+    let signature = base64::engine::general_purpose::STANDARD
+        .decode(signature_text.trim())
+        .map_err(|error| format!("the updater signature is not base64: {error}"))?;
+    let signature = Signature::from_slice(&signature)
+        .map_err(|error| format!("invalid updater signature: {error}"))?;
+
+    let key = base64::engine::general_purpose::STANDARD
+        .decode(UPDATE_PUBLIC_KEY)
+        .map_err(|error| format!("invalid built-in update key: {error}"))?;
+    let key: [u8; 32] = key
+        .as_slice()
+        .try_into()
+        .map_err(|_| "the built-in update key has the wrong length".to_string())?;
+    let key = VerifyingKey::from_bytes(&key)
+        .map_err(|error| format!("invalid built-in update key: {error}"))?;
+
+    key.verify_strict(body, &signature)
+        .map_err(|_| "the updater manifest signature does not match".to_string())
+}
+
+/// A whole response body over HTTPS, refusing anything larger than `limit`.
+fn fetch_bytes(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    use self_update::http_client::{HttpClient, UreqClient, header};
+
+    let mut request_headers = self_update::http_client::HeaderMap::new();
+    request_headers.insert(
+        header::USER_AGENT,
+        format!("{BIN_NAME}/{APP_VERSION}")
+            .parse()
+            .map_err(|_| "invalid User-Agent".to_string())?,
+    );
+    let client = UreqClient::default();
+    let response = client
+        .get(url, &request_headers, Some(Duration::from_secs(20)))
+        .map_err(|error| format!("{url}: {error}"))?;
+    let mut bytes = Vec::new();
+    response
+        .body()
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("{url}: {error}"))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("{url}: the response is larger than {limit} bytes"));
+    }
+    Ok(bytes)
+}
 
 /// The manifest URLs to try: the chosen source first, the other one as a fallback, so a mirror
 /// outage or a missed upload never hides an update.
@@ -103,16 +237,6 @@ pub(super) const PLATFORM: &str = if cfg!(target_os = "windows") {
 /// `RustGrid` file, i.e. anyone updating from an older release layout — has no `.app` to swap, so it
 /// extracts the executable from inside the archive instead; the update still lands, the install just
 /// stays bundle-less.
-#[cfg(target_os = "macos")]
-fn configure_macos_layout(builder: &mut self_update::backends::github::UpdateBuilder) {
-    if running_from_app_bundle() {
-        builder.bundle_path_in_archive(APP_BUNDLE);
-    } else {
-        builder.bin_path_in_archive(format!("{APP_BUNDLE}/Contents/MacOS/{BIN_NAME}"));
-    }
-}
-
-/// [`configure_macos_layout`] for the manifest backend, which installs the same way.
 #[cfg(target_os = "macos")]
 fn configure_macos_layout_manifest(builder: &mut self_update::backends::manifest::UpdateBuilder) {
     if running_from_app_bundle() {
@@ -200,12 +324,14 @@ fn check_manifest(
     source: UpdateSource,
     language: LanguageSetting,
 ) -> Result<Option<(String, Option<String>)>, String> {
+    let manifest = signed_manifest(url)?;
     let updater = self_update::backends::manifest::Update::configure()
         .manifest_url(url)
         .bin_name(BIN_NAME)
         .target(PLATFORM)
         .current_version(APP_VERSION)
         .timeout(UPDATE_SOURCE_TIMEOUT)
+        .http_client(Arc::new(PinnedClient::new(url, manifest)))
         .build()
         .map_err(|error| format!("{url}: {error}"))?;
     let releases = updater
@@ -322,7 +448,12 @@ fn fetch_text(url: &str) -> Option<String> {
         .get(url, &headers, Some(Duration::from_secs(20)))
         .ok()?;
     let mut text = String::new();
-    response.body().read_to_string(&mut text).ok()?;
+    // A changelog is a small text file; cap the read so a hostile endpoint cannot exhaust memory.
+    response
+        .body()
+        .take(MAX_MANIFEST_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
     Some(text)
 }
 
@@ -347,7 +478,11 @@ fn fetch_contents_api(file: &str) -> Option<String> {
         .get(&url, &headers, Some(Duration::from_secs(20)))
         .ok()?;
     let mut text = String::new();
-    response.body().read_to_string(&mut text).ok()?;
+    response
+        .body()
+        .take(MAX_MANIFEST_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
     Some(text)
 }
 
@@ -372,13 +507,13 @@ fn install_latest(
             Err(error) => errors.push(format!("{url}: {error}")),
         }
     }
-    match install_github_api(progress) {
-        Ok(version) => Ok(version),
-        Err(error) => {
-            errors.push(error);
-            Err(errors.join("; "))
-        }
-    }
+    // There is deliberately no REST fallback for installing: a release published before the signed
+    // manifest existed cannot be verified, so installing it is refused rather than trusted on
+    // HTTPS alone.
+    Err(format!(
+        "{} (no signed updater manifest was available; download the release manually)",
+        errors.join("; ")
+    ))
 }
 
 /// Install the newest release from one static manifest.
@@ -386,6 +521,9 @@ fn install_manifest(
     url: &str,
     progress: tokio::sync::mpsc::UnboundedSender<(u64, Option<u64>)>,
 ) -> Result<String, String> {
+    // Verify the signature before anything is downloaded, then hand `self_update` exactly the
+    // verified bytes: the archive's sha256 comes from that manifest, so the whole chain is signed.
+    let manifest = signed_manifest(url)?;
     let mut builder = self_update::backends::manifest::Update::configure();
     builder
         .manifest_url(url)
@@ -399,6 +537,7 @@ fn install_manifest(
         .no_confirm(true)
         .show_output(false)
         .show_download_progress(false)
+        .http_client(Arc::new(PinnedClient::new(url, manifest)))
         .progress_callback(move |downloaded, total| {
             // A closed receiver (the About window / app is gone) just drops the sample.
             let _ = progress.send((downloaded, total));
@@ -406,32 +545,6 @@ fn install_manifest(
     // Only the install path cares about the archive's shape: detection just matches the asset name.
     #[cfg(target_os = "macos")]
     configure_macos_layout_manifest(&mut builder);
-
-    let updater = builder.build().map_err(|error| error.to_string())?;
-    let status = updater.update().map_err(|error| error.to_string())?;
-    Ok(status.version().to_string())
-}
-
-/// The pre-manifest install path: GitHub Releases through the REST API. Only reached when neither
-/// manifest exists, because the API is rate limited (~60 requests/hour per egress IP).
-fn install_github_api(
-    progress: tokio::sync::mpsc::UnboundedSender<(u64, Option<u64>)>,
-) -> Result<String, String> {
-    let mut builder = self_update::backends::github::Update::configure();
-    builder
-        .repo_owner(REPO_OWNER)
-        .repo_name(REPO_NAME)
-        .bin_name(BIN_NAME)
-        .target(PLATFORM)
-        .current_version(APP_VERSION)
-        .no_confirm(true)
-        .show_output(false)
-        .show_download_progress(false)
-        .progress_callback(move |downloaded, total| {
-            let _ = progress.send((downloaded, total));
-        });
-    #[cfg(target_os = "macos")]
-    configure_macos_layout(&mut builder);
 
     let updater = builder.build().map_err(|error| error.to_string())?;
     let status = updater.update().map_err(|error| error.to_string())?;
@@ -1141,6 +1254,18 @@ mod tests {
             .date("2026-10-15")
             .body(body);
         builder.build().expect("0.0.11 is a release")
+    }
+
+    #[test]
+    fn a_signed_manifest_verifies_and_a_tampered_one_does_not() {
+        // Vector produced with the release key: the body bytes exactly as they are downloaded.
+        let body = b"{\"schema\":1,\"releases\":[{\"version\":\"9.9.9\"}]}\n";
+        let signature = b"DLyxl/D0vkBigQ1OfGaaZ6K4hdQQiurBJucyH8dKbBCvLoke512IpuI/0Si2XDfkGVzVSZR1/a7GdnBuRFxNAQ==\n";
+        verify_manifest_signature(body, signature).expect("the release signature verifies");
+
+        // A single changed byte (here a version bump) must fail: the signature covers the bytes.
+        let tampered = b"{\"schema\":1,\"releases\":[{\"version\":\"9.9.8\"}]}\n";
+        assert!(verify_manifest_signature(tampered, signature).is_err());
     }
 
     #[test]

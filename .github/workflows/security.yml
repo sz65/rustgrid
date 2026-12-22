@@ -1,0 +1,33 @@
+name: Security
+
+# Dependency advisories are checked on every change and once a week, so a new RustSec advisory is
+# noticed even without a code change. The workspace vendors a few patched crates (see AGENTS.md),
+# which is exactly the kind of tree where a CVE in a transitive dependency can linger.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  deny:
+    name: cargo deny (advisories)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check advisories

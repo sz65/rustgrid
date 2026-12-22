@@ -9,6 +9,7 @@
 //! The SQL writer is parameterised by [`SqlDialect`] because identifier quoting and string
 //! escaping differ per engine; only MySQL is implemented today (the one compiled-in driver).
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
@@ -287,16 +288,18 @@ fn quote_postgres_string(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
-/// Escape a string as a MySQL single-quoted literal.
+/// Escape a string as a MySQL single-quoted literal. `'` is doubled (valid under every
+/// `sql_mode`) and a backslash is doubled so the default mode cannot escape the closing quote; the
+/// generated script also pins `sql_mode` (see [`SqlSink::create`]) so these semantics hold on the
+/// server that loads it.
 fn quote_mysql_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('\'');
     for character in value.chars() {
         match character {
-            '\0' => out.push_str("\\0"),
-            '\'' => out.push_str("\\'"),
-            '"' => out.push_str("\\\""),
+            '\'' => out.push_str("''"),
             '\\' => out.push_str("\\\\"),
+            '\0' => out.push_str("\\0"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
@@ -597,10 +600,11 @@ impl TextSink {
             if index > 0 {
                 write!(self.out, "{}", self.delimiter)?;
             }
+            let cell = neutralize_formula(cell);
             if self.plain {
-                write!(self.out, "{}", escape_plain(cell))?;
+                write!(self.out, "{}", escape_plain(&cell))?;
             } else {
-                write!(self.out, "{}", escape_csv(cell, self.delimiter))?;
+                write!(self.out, "{}", escape_csv(&cell, self.delimiter))?;
             }
         }
         writeln!(self.out)?;
@@ -610,6 +614,16 @@ impl TextSink {
     fn finish(mut self) -> Result<()> {
         self.out.flush()?;
         Ok(())
+    }
+}
+
+/// Excel and WPS treat a cell that starts with `=`, `+`, `-`, `@`, TAB or CR as a formula, so a
+/// database value can become a DDE/remote formula when someone opens the exported `.csv`. The
+/// standard mitigation prefixes an apostrophe, which spreadsheet apps read as "this is text".
+fn neutralize_formula(value: &str) -> Cow<'_, str> {
+    match value.chars().next() {
+        Some('=' | '+' | '-' | '@' | '\t' | '\r') => Cow::Owned(format!("'{value}")),
+        _ => Cow::Borrowed(value),
     }
 }
 
@@ -664,6 +678,15 @@ impl SqlSink {
         dialect: SqlDialect,
     ) -> Result<Self> {
         let mut out = file_writer(path)?;
+        if dialect == SqlDialect::MySql {
+            // This script's string literals use backslash escapes (see `quote_mysql_string`).
+            // Pin the loading session's sql_mode so a server that defaults to
+            // NO_BACKSLASH_ESCAPES still reads them as written, and restore it at the end.
+            writeln!(
+                out,
+                "/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;"
+            )?;
+        }
         writeln!(out, "-- Table: {table}")?;
         Ok(Self {
             out,
@@ -726,6 +749,9 @@ impl SqlSink {
 
     fn finish(mut self) -> Result<()> {
         self.flush()?;
+        if self.dialect == SqlDialect::MySql {
+            writeln!(self.out, "/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;")?;
+        }
         self.out.flush()?;
         Ok(())
     }
@@ -850,6 +876,35 @@ mod tests {
     }
 
     #[test]
+    fn csv_neutralises_formula_cells() {
+        let path = temp_file("csv");
+        let mut writer = TableWriter::create(
+            &path,
+            "users",
+            &["name".to_string()],
+            &[],
+            ExportFormat::Csv,
+            ExportOptions::default(),
+            SqlDialect::MySql,
+        )
+        .unwrap();
+        writer
+            .write_rows(&[
+                vec![CellValue::Text("=WEBSERVICE(\"https://evil\")".to_string())],
+                vec![CellValue::Text("@SUM(1)".to_string())],
+                vec![CellValue::Text("plain".to_string())],
+            ])
+            .unwrap();
+        writer.finish().unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            text,
+            "name\n\"'=WEBSERVICE(\"\"https://evil\"\")\"\n'@SUM(1)\nplain\n"
+        );
+        std::fs::remove_file(&path).ok();
+    }
+
+    #[test]
     fn csv_without_headers() {
         let (path, text) = write(
             ExportFormat::Csv,
@@ -864,11 +919,14 @@ mod tests {
     #[test]
     fn sql_batches_and_escapes() {
         let (path, text) = write(ExportFormat::Sql, ExportOptions::default());
+        // The script pins sql_mode so its backslash escapes keep their meaning on load.
+        assert!(text.starts_with("/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE"));
         assert!(text.contains("-- Table: users"));
         assert!(text.contains("INSERT INTO `users` (`id`, `name`) VALUES"));
         assert!(text.contains("(1, 'a,b')"));
-        assert!(text.contains("(NULL, 'say \\\"hi\\\"')"));
-        assert!(text.trim_end().ends_with(';'));
+        // A double quote needs no escape inside a single-quoted literal.
+        assert!(text.contains("(NULL, 'say \"hi\"')"));
+        assert!(text.contains("/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;"));
         std::fs::remove_file(&path).ok();
     }
 

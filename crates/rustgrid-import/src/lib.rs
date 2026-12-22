@@ -28,6 +28,13 @@ pub enum ImportError {
 
 pub type Result<T> = std::result::Result<T, ImportError>;
 
+/// Caps for an imported file. Importing is an explicit user action, but the file itself is
+/// untrusted input: these bound memory so a huge or hostile workbook/text file cannot exhaust the
+/// process before the wizard shows anything.
+const MAX_IMPORT_FILE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_IMPORT_ROWS: usize = 1_000_000;
+const MAX_IMPORT_CELLS: usize = 10_000_000;
+
 /// The source formats the Import Wizard can read, in the order it offers them. A workbook has one
 /// table per worksheet; a delimited text file has a single table named after the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +56,7 @@ impl SourceKind {
     /// Read one of [`SourceKind::tables`]. For delimited text `table` is only a label and the whole
     /// file is read.
     pub fn read(self, path: &Path, table: &str) -> Result<SheetData> {
+        check_file_size(path)?;
         match self {
             SourceKind::Excel => read_sheet(path, table),
             // CSV is defined as comma-separated; TXT has no fixed delimiter, so detect it.
@@ -56,6 +64,30 @@ impl SourceKind {
             SourceKind::Text => read_delimited(path, None),
         }
     }
+}
+
+/// Refuse a source file larger than [`MAX_IMPORT_FILE_BYTES`] before it is read into memory.
+fn check_file_size(path: &Path) -> Result<()> {
+    let size = std::fs::metadata(path)
+        .map_err(|error| ImportError::Open(error.to_string()))?
+        .len();
+    if size > MAX_IMPORT_FILE_BYTES {
+        return Err(ImportError::Open(format!(
+            "the file is {size} bytes; the import limit is {MAX_IMPORT_FILE_BYTES} bytes"
+        )));
+    }
+    Ok(())
+}
+
+/// Refuse a sheet whose shape would allocate more than the import caps allow.
+fn check_sheet_shape(height: usize, width: usize) -> Result<()> {
+    if height > MAX_IMPORT_ROWS || height.saturating_mul(width) > MAX_IMPORT_CELLS {
+        return Err(ImportError::Read(format!(
+            "the sheet has {height} rows and {width} columns; the import limit is \
+             {MAX_IMPORT_ROWS} rows and {MAX_IMPORT_CELLS} cells"
+        )));
+    }
+    Ok(())
 }
 
 /// One source table's header and data rows. Every cell is text; `None` is an empty cell.
@@ -70,6 +102,7 @@ pub struct SheetData {
 
 /// The worksheet names of a workbook, in workbook order.
 pub fn sheet_names(path: &Path) -> Result<Vec<String>> {
+    check_file_size(path)?;
     let workbook =
         open_workbook_auto(path).map_err(|error| ImportError::Open(error.to_string()))?;
     Ok(workbook.sheet_names().to_vec())
@@ -77,11 +110,14 @@ pub fn sheet_names(path: &Path) -> Result<Vec<String>> {
 
 /// Read one worksheet's header and data rows.
 pub fn read_sheet(path: &Path, sheet: &str) -> Result<SheetData> {
+    check_file_size(path)?;
     let mut workbook =
         open_workbook_auto(path).map_err(|error| ImportError::Open(error.to_string()))?;
     let range = workbook
         .worksheet_range(sheet)
         .map_err(|error| ImportError::Read(error.to_string()))?;
+    let (height, width) = range.get_size();
+    check_sheet_shape(height, width)?;
 
     let raw = range
         .rows()
@@ -95,7 +131,11 @@ fn read_delimited(path: &Path, delimiter: Option<u8>) -> Result<SheetData> {
     let bytes = std::fs::read(path).map_err(|error| ImportError::Open(error.to_string()))?;
     let text = decode_text(&bytes);
     let delimiter = delimiter.unwrap_or_else(|| detect_delimiter(&text));
-    Ok(build_sheet(parse_delimited(&text, delimiter)))
+    let rows = parse_delimited(&text, delimiter);
+    // A single-column, very long file still allocates one Vec per line; bound it like a workbook.
+    let width = rows.iter().map(Vec::len).max().unwrap_or(0);
+    check_sheet_shape(rows.len(), width)?;
+    Ok(build_sheet(rows))
 }
 
 /// The candidates tried when a text file's field delimiter is not fixed.

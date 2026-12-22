@@ -530,13 +530,11 @@ struct KeyTtlDialog {
     saving: bool,
 }
 
-/// State of the "export connections" window: the checked connections, whether passwords are
-/// included, and an inline validation/write error.
+/// State of the "export connections" window: the checked connections and an inline
+/// validation/write error. Passwords are never written (see `serialize_rustgrid`).
 struct ConnectionExportDialog {
     /// Indices into `AppView::connections` that are checked for export.
     selected: BTreeSet<usize>,
-    /// Whether each connection's stored password is written into the file.
-    include_passwords: bool,
     /// The last validation/write error, shown inline.
     error: Option<String>,
 }

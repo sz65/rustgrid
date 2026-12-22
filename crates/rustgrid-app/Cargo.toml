@@ -49,6 +49,7 @@ rfd.workspace = true
 directories.workspace = true
 sys-locale.workspace = true
 self_update.workspace = true
+ed25519-dalek.workspace = true
 
 [features]
 # The generic ODBC driver is on by default: it loads the ODBC driver manager at runtime, so it

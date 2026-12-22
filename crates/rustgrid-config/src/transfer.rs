@@ -30,7 +30,7 @@ use aes::Aes128;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::Pkcs7};
-use chacha20poly1305::aead::{Aead, Generate, KeyInit as _};
+use chacha20poly1305::aead::{Aead, KeyInit as _};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
 use rustgrid_core::{
     ConnectionOptions, ConnectionProfile, TlsMode, TunnelAuth, TunnelKind, TunnelLayer,
@@ -352,23 +352,17 @@ pub fn build_rustgrid_file(
     }
 }
 
-/// Serialize a RustGrid bundle as pretty JSON, protecting any password it carries. The passwords
-/// are encrypted (XChaCha20-Poly1305, [`PASSWORD_KEY`]) and the file is flagged so the importer
-/// knows to decrypt them; a bundle with no password is written as-is.
+/// Serialize a RustGrid bundle as pretty JSON. Passwords are deliberately **dropped**: the previous
+/// format encrypted them with a fixed key compiled into the app, which is only obfuscation — anyone
+/// holding the file could recover every password. The importer still reads old files (their
+/// [`PasswordProtection::Builtin`] values are decrypted for compatibility), but a new export never
+/// carries a password; the user re-enters it after importing.
 pub fn serialize_rustgrid(file: &ConnectionsFile) -> Result<String, TransferError> {
     let mut file = file.clone();
-    let mut encrypted = false;
     for connection in &mut file.connections {
-        if let Some(password) = connection.password.take()
-            && !password.is_empty()
-        {
-            connection.password = Some(encrypt_password(&password)?);
-            encrypted = true;
-        }
+        connection.password = None;
     }
-    if encrypted {
-        file.password_protection = PasswordProtection::Builtin;
-    }
+    file.password_protection = PasswordProtection::None;
     serde_json::to_string_pretty(&file).map_err(|error| TransferError::Parse(error.to_string()))
 }
 
@@ -786,39 +780,32 @@ fn plausible_password(password: &str) -> bool {
 // Password protection for the exported `.rgc` file
 // ---------------------------------------------------------------------------------------------
 
-/// A fixed key for the exported file's passwords. This is deliberately **not** a secret: it only
-/// keeps passwords out of plain sight when a `.rgc` file is shared, the same idea as Navicat and
-/// DBX encrypting the password field of their exports. It is not a substitute for a passphrase.
-const PASSWORD_KEY: [u8; 32] = [
+/// The fixed key older RustGrid builds used for `.rgc` passwords. It is **not** a secret: the value
+/// is kept only so an existing export can still be read. New exports carry no password at all (see
+/// [`serialize_rustgrid`]), and the format is not a substitute for a passphrase.
+const LEGACY_PASSWORD_KEY: [u8; 32] = [
     0x72, 0x75, 0x73, 0x74, 0x67, 0x72, 0x69, 0x64, 0x2d, 0x63, 0x6f, 0x6e, 0x6e, 0x65, 0x63, 0x74,
     0x69, 0x6f, 0x6e, 0x73, 0x2d, 0x76, 0x31, 0x2d, 0x78, 0x63, 0x68, 0x61, 0x32, 0x30, 0x70, 0x79,
 ];
 /// XChaCha20-Poly1305 nonce length.
 const NONCE_LEN: usize = 24;
 
-fn password_cipher() -> XChaCha20Poly1305 {
-    XChaCha20Poly1305::new_from_slice(&PASSWORD_KEY).expect("the export key is a valid 32-byte key")
+fn legacy_password_cipher() -> XChaCha20Poly1305 {
+    XChaCha20Poly1305::new_from_slice(&LEGACY_PASSWORD_KEY)
+        .expect("the legacy export key is a valid 32-byte key")
 }
 
-/// Encrypt one password for the exported file: `base64(nonce || ciphertext || tag)`.
-fn encrypt_password(plaintext: &str) -> Result<String, TransferError> {
-    let nonce = XNonce::generate();
-    let ciphertext = password_cipher()
-        .encrypt(&nonce, plaintext.as_bytes())
-        .map_err(|_| TransferError::Parse("could not encrypt a password".to_string()))?;
-    let mut blob = nonce.as_slice().to_vec();
-    blob.extend_from_slice(&ciphertext);
-    Ok(STANDARD.encode(blob))
-}
-
-/// Decrypt one password from an exported file; `None` when it is not a valid protected value.
+/// Decrypt one password from a file written by an older build; `None` when it is not a valid
+/// protected value.
 fn decrypt_password(encoded: &str) -> Option<String> {
     let blob = STANDARD.decode(encoded).ok()?;
     if blob.len() <= NONCE_LEN {
         return None;
     }
     let nonce = XNonce::try_from(&blob[..NONCE_LEN]).ok()?;
-    let plaintext = password_cipher().decrypt(&nonce, &blob[NONCE_LEN..]).ok()?;
+    let plaintext = legacy_password_cipher()
+        .decrypt(&nonce, &blob[NONCE_LEN..])
+        .ok()?;
     String::from_utf8(plaintext).ok()
 }
 
@@ -2159,15 +2146,63 @@ mod tests {
             groups.clone(),
         );
         let text = serialize_rustgrid(&file).unwrap();
-        // The password never appears in plaintext, but the rest of the file is readable JSON.
-        assert!(!text.contains("secret"), "password must not be plaintext");
-        assert!(text.contains("password_protection"));
-        assert!(text.contains("\"builtin\""));
+        // Passwords are not exported at all now: the old fixed-key scheme was obfuscation only.
+        assert!(!text.contains("secret"), "a password must never be written");
+        assert!(
+            !text.contains("\"builtin\""),
+            "no password protection is written"
+        );
 
         let parsed = parse(&text, SourceFormat::RustGrid).unwrap();
-        assert_eq!(parsed.connections, file.connections);
+        let mut expected = file.connections.clone();
+        for connection in &mut expected {
+            connection.password = None;
+        }
+        assert_eq!(parsed.connections, expected);
         assert_eq!(parsed.groups, groups);
         assert_eq!(parsed.skipped, 0);
+        assert_eq!(parsed.passwords_failed, 0);
+    }
+
+    #[test]
+    fn rustgrid_still_reads_a_legacy_protected_password() {
+        use chacha20poly1305::aead::Generate as _;
+
+        // A file written by an older build carries `builtin` protection with the fixed key; it
+        // must still import, even though new exports never write one.
+        let expected = "legacy-secret";
+        let ciphertext = {
+            let nonce = XNonce::generate();
+            let mut blob = nonce.as_slice().to_vec();
+            blob.extend_from_slice(
+                &legacy_password_cipher()
+                    .encrypt(&nonce, expected.as_bytes())
+                    .expect("encrypt"),
+            );
+            STANDARD.encode(blob)
+        };
+        let text = serde_json::json!({
+            "format": RUSTGRID_FORMAT,
+            "version": RUSTGRID_VERSION,
+            "password_protection": "builtin",
+            "groups": [],
+            "connections": [{
+                "name": "A",
+                "driver": "postgresql",
+                "host": "db",
+                "port": 5432,
+                "username": "postgres",
+                "password": ciphertext,
+                "options": {},
+            }],
+        })
+        .to_string();
+        let parsed = parse(&text, SourceFormat::RustGrid).unwrap();
+        assert_eq!(
+            parsed.connections[0].password.as_deref(),
+            Some(expected),
+            "legacy passwords still decrypt"
+        );
         assert_eq!(parsed.passwords_failed, 0);
     }
 

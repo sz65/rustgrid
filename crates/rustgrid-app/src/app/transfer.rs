@@ -314,7 +314,6 @@ impl AppView {
         }
         self.export_connections_dialog = Some(ConnectionExportDialog {
             selected: (0..self.connections.len()).collect(),
-            include_passwords: false,
             error: None,
         });
         self.open_export_connections_os_window(cx);
@@ -397,13 +396,10 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<'_, Self>,
     ) {
-        let Some((selected, include_passwords)) =
-            self.export_connections_dialog.as_ref().map(|dialog| {
-                (
-                    dialog.selected.iter().copied().collect::<Vec<usize>>(),
-                    dialog.include_passwords,
-                )
-            })
+        let Some(selected) = self
+            .export_connections_dialog
+            .as_ref()
+            .map(|dialog| dialog.selected.iter().copied().collect::<Vec<usize>>())
         else {
             return;
         };
@@ -437,11 +433,8 @@ impl AppView {
                 database: node.profile.database.clone(),
                 options: node.profile.options.clone(),
                 settings: node.profile.settings.clone(),
-                password: if include_passwords {
-                    node.password.clone()
-                } else {
-                    None
-                },
+                // Passwords are never exported: the old format's fixed key was only obfuscation.
+                password: None,
                 color: self.connection_colors.get(&node.profile.id).cloned(),
             });
         }
@@ -715,23 +708,12 @@ impl AppView {
                     )),
             );
 
-        let include_passwords = dialog.include_passwords;
         body = body.child(
             div()
-                .id("export-include-passwords")
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_2()
-                .cursor_pointer()
-                .on_click(cx.listener(|this, _event, _window, cx| {
-                    if let Some(dialog) = this.export_connections_dialog.as_mut() {
-                        dialog.include_passwords = !dialog.include_passwords;
-                    }
-                    cx.notify();
-                }))
-                .child(checkbox_box(include_passwords, theme))
-                .child(t!("connection.export_password").to_string()),
+                .id("export-password-note")
+                .text_size(px(12.0))
+                .text_color(rgb(theme.text_muted))
+                .child(t!("connection.export_password_note").to_string()),
         );
 
         if let Some(error) = dialog.error.as_ref() {

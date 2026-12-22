@@ -319,6 +319,10 @@ jobs:
       # (both sources serve them as plain files), so the release page stays a download list.
       # `sync-cnb.yml` re-mints the same manifest with CNB asset URLs for the mirror.
       - name: Build the updater manifest
+        env:
+          # The clients verify `latest.json.sig` against the public key compiled into the app, so a
+          # release without the matching secret cannot ship an installable update.
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
@@ -327,7 +331,8 @@ jobs:
             --tag "${GITHUB_REF_NAME}" \
             --version "$version" \
             --base-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/" \
-            --out dist/latest.json
+            --out dist/latest.json \
+            --require-signature
 
       # The release body only links to the per-language changelogs: the app reads the notes from the
       # file matching the UI language (see `crates/rustgrid-app/src/app/changelog.rs`), so adding a

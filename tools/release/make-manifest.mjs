@@ -11,14 +11,20 @@
 // installs anything. Run it again with the CNB base URL to mint the mirror copy (see
 // `.github/workflows/sync-cnb.yml`).
 
-import { createHash } from "node:crypto";
-import { createReadStream, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createHash, createPrivateKey, sign } from "node:crypto";
+import {
+  createReadStream,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const ASSET = /^RustGrid-.*\.(zip|tar\.gz)$/i;
 
 function parseArgs(argv) {
-  const args = { dir: "", tag: "", version: "", baseUrl: "", out: "", date: "" };
+  const args = { dir: "", tag: "", version: "", baseUrl: "", out: "", date: "", requireSignature: false };
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index];
     if (arg === "--dir") args.dir = argv[++index];
@@ -27,6 +33,7 @@ function parseArgs(argv) {
     else if (arg === "--base-url") args.baseUrl = argv[++index];
     else if (arg === "--out") args.out = argv[++index];
     else if (arg === "--date") args.date = argv[++index];
+    else if (arg === "--require-signature") args.requireSignature = true;
     else throw new Error(`Unknown argument: ${arg}`);
   }
   for (const key of ["dir", "tag", "version", "baseUrl", "out"]) {
@@ -79,6 +86,27 @@ async function main() {
     ],
   };
   writeFileSync(args.out, `${JSON.stringify(manifest, null, 2)}\n`);
+
+  // Sign the exact bytes that were just written: the updater verifies `latest.json.sig` with the
+  // public key compiled into the app before it trusts any asset URL or digest (see
+  // `crates/rustgrid-app/src/app/update.rs`). The private half is the `UPDATE_SIGNING_KEY` secret
+  // (PKCS#8 PEM); without it a release is refused by clients, so `--require-signature` fails CI.
+  const signingKey = process.env.UPDATE_SIGNING_KEY;
+  if (signingKey) {
+    const key = createPrivateKey({ key: signingKey, format: "pem", type: "pkcs8" });
+    const signature = sign(null, readFileSync(args.out), key).toString("base64");
+    writeFileSync(`${args.out}.sig`, `${signature}\n`, { mode: 0o644 });
+    console.log(`Signed ${args.out} -> ${args.out}.sig`);
+  } else if (args.requireSignature) {
+    throw new Error(
+      "UPDATE_SIGNING_KEY is not set, so latest.json cannot be signed; refusing to publish an unsigned manifest",
+    );
+  } else {
+    console.warn(
+      `WARNING: UPDATE_SIGNING_KEY is not set; ${args.out} is not signed and clients will refuse to install it`,
+    );
+  }
+
   console.log(`Wrote ${args.out} (${assets.length} assets for ${version})`);
   for (const asset of assets) console.log(`  ${asset.name}  ${asset.digest.slice(7, 19)}…`);
 }

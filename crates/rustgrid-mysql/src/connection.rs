@@ -3486,8 +3486,11 @@ fn format_default(column: &ColumnDef, value: &str) -> Option<String> {
     Some(format!("DEFAULT {}", quote_literal(value)))
 }
 
+/// A string literal for the text protocol. Rendering goes through [`quote_mysql_string`] so a
+/// comment/default value can never break out of its quotes: doubling `'` alone is not enough
+/// under the default `sql_mode`, where a trailing backslash escapes the closing quote.
 fn quote_literal(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+    quote_mysql_string(value)
 }
 
 pub(crate) fn quote_identifier(identifier: &str) -> String {
@@ -3872,17 +3875,17 @@ fn edit_value_sql(value: &Option<String>) -> String {
         .unwrap_or_else(|| "NULL".to_string())
 }
 
-/// Quote a string as a MySQL literal, escaping the characters MySQL treats specially inside
-/// single quotes. The result is valid both in a restore `INSERT` and in an extracted script.
+/// Quote a string as a MySQL literal for the text protocol. A `'` is doubled, which is valid
+/// under every `sql_mode`; a backslash is doubled so the default mode cannot use it to escape the
+/// closing quote. Control characters keep their named escapes so the literal stays on one line.
 fn quote_mysql_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('\'');
     for character in value.chars() {
         match character {
-            '\0' => out.push_str("\\0"),
-            '\'' => out.push_str("\\'"),
-            '"' => out.push_str("\\\""),
+            '\'' => out.push_str("''"),
             '\\' => out.push_str("\\\\"),
+            '\0' => out.push_str("\\0"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
@@ -3951,26 +3954,10 @@ impl FilterBind {
     }
 }
 
-/// A bound value as a standard single-quoted SQL literal for the text protocol. Single quotes use
-/// SQL's doubled form (valid under `NO_BACKSLASH_ESCAPES` too), while backslashes and control
-/// characters use MySQL's standard escapes for the default mode.
+/// A bound value as a standard single-quoted SQL literal for the text protocol. Shares
+/// [`quote_mysql_string`] so a value is escaped exactly the same way everywhere.
 fn bound_text_literal(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
-    out.push('\'');
-    for character in value.chars() {
-        match character {
-            '\'' => out.push_str("''"),
-            '\\' => out.push_str("\\\\"),
-            '\0' => out.push_str("\\0"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            '\u{1a}' => out.push_str("\\Z"),
-            _ => out.push(character),
-        }
-    }
-    out.push('\'');
-    out
+    quote_mysql_string(value)
 }
 
 /// Replace every `?` of a generated statement with the next bound value, leaving `?` inside

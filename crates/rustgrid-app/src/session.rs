@@ -1352,8 +1352,31 @@ fn display_width(text: &str) -> usize {
         .sum()
 }
 
-fn quote_literal(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
+/// A string literal as the status statement shows it. It follows the same rules the drivers use
+/// for their parameterised query, so the SQL on screen is the SQL that runs: `'` is doubled
+/// everywhere, and MySQL/ClickHouse additionally escape a backslash (their default `sql_mode`
+/// reads it as an escape character).
+fn quote_literal(value: &str, dialect: DriverDialect) -> String {
+    match dialect {
+        DriverDialect::Mysql | DriverDialect::ClickHouse => {
+            let mut out = String::with_capacity(value.len() + 2);
+            out.push('\'');
+            for character in value.chars() {
+                match character {
+                    '\'' => out.push_str("''"),
+                    '\\' => out.push_str("\\\\"),
+                    '\0' => out.push_str("\\0"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    _ => out.push(character),
+                }
+            }
+            out.push('\'');
+            out
+        }
+        _ => format!("'{}'", value.replace('\'', "''")),
+    }
 }
 
 /// The unquoted relation a table page addresses, in `dialect`'s own naming.
@@ -1542,11 +1565,11 @@ fn filter_display_fragment(
 
 /// A filter value as the status statement shows it: a bare number for a numeric column, an
 /// ordinary quoted string otherwise.
-fn display_filter_value(value: &str, numeric: bool) -> String {
+fn display_filter_value(value: &str, numeric: bool, dialect: DriverDialect) -> String {
     if numeric && is_numeric_literal(value) {
         value.trim().to_string()
     } else {
-        quote_literal(value)
+        quote_literal(value, dialect)
     }
 }
 
@@ -1570,7 +1593,7 @@ fn condition_display(
         .iter()
         .find(|column| column.name.eq_ignore_ascii_case(&condition.column))
         .is_some_and(|column| is_numeric_type(&column.data_type));
-    let value = display_filter_value(&condition.value, numeric);
+    let value = display_filter_value(&condition.value, numeric, dialect);
     let piece = match operator {
         FilterOperator::Equal => format!("{column} = {value}"),
         FilterOperator::NotEqual => format!("{column} <> {value}"),
@@ -1581,32 +1604,32 @@ fn condition_display(
         FilterOperator::Contains => {
             format!(
                 "{column} LIKE {}",
-                quote_literal(&format!("%{}%", condition.value))
+                quote_literal(&format!("%{}%", condition.value), dialect)
             )
         }
         FilterOperator::NotContains => format!(
             "{column} NOT LIKE {}",
-            quote_literal(&format!("%{}%", condition.value))
+            quote_literal(&format!("%{}%", condition.value), dialect)
         ),
         FilterOperator::StartsWith => {
             format!(
                 "{column} LIKE {}",
-                quote_literal(&format!("{}%", condition.value))
+                quote_literal(&format!("{}%", condition.value), dialect)
             )
         }
         FilterOperator::NotStartsWith => format!(
             "{column} NOT LIKE {}",
-            quote_literal(&format!("{}%", condition.value))
+            quote_literal(&format!("{}%", condition.value), dialect)
         ),
         FilterOperator::EndsWith => {
             format!(
                 "{column} LIKE {}",
-                quote_literal(&format!("%{}", condition.value))
+                quote_literal(&format!("%{}", condition.value), dialect)
             )
         }
         FilterOperator::NotEndsWith => format!(
             "{column} NOT LIKE {}",
-            quote_literal(&format!("%{}", condition.value))
+            quote_literal(&format!("%{}", condition.value), dialect)
         ),
         FilterOperator::IsNull => format!("{column} IS NULL"),
         FilterOperator::IsNotNull => format!("{column} IS NOT NULL"),
@@ -1614,11 +1637,11 @@ fn condition_display(
         FilterOperator::IsNotEmpty => format!("({column} IS NOT NULL AND {column} <> '')"),
         FilterOperator::Between => format!(
             "{column} BETWEEN {value} AND {}",
-            display_filter_value(&condition.value2, numeric)
+            display_filter_value(&condition.value2, numeric, dialect)
         ),
         FilterOperator::NotBetween => format!(
             "{column} NOT BETWEEN {value} AND {}",
-            display_filter_value(&condition.value2, numeric)
+            display_filter_value(&condition.value2, numeric, dialect)
         ),
         FilterOperator::InList => {
             let values = condition.list_values();
@@ -1627,7 +1650,7 @@ fn condition_display(
             }
             let list = values
                 .iter()
-                .map(|item| display_filter_value(item, numeric))
+                .map(|item| display_filter_value(item, numeric, dialect))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("{column} IN ({list})")
@@ -1639,7 +1662,7 @@ fn condition_display(
             }
             let list = values
                 .iter()
-                .map(|item| display_filter_value(item, numeric))
+                .map(|item| display_filter_value(item, numeric, dialect))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("{column} NOT IN ({list})")

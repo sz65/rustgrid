@@ -215,11 +215,16 @@ fn install_crash_log(root: &std::path::Path) {
         if let Some(directory) = path.parent() {
             let _ = std::fs::create_dir_all(directory);
         }
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
+        // The report can quote a panic message, which may carry connection details: keep the file
+        // private to this user.
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        #[cfg(unix)]
         {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            options.mode(0o600);
+        }
+        if let Ok(mut file) = options.open(&path) {
             let _ = file.write_all(report.as_bytes());
         }
         default_hook(info);

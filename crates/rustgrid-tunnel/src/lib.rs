@@ -6,8 +6,11 @@
 //! last layer forwarding to the real database server.
 //!
 //! The SSH layer is a real SSH client (password or private-key authentication) using
-//! `direct-tcpip`; the proxy/HTTP layers speak an HTTP `CONNECT` handshake.
+//! `direct-tcpip`; the proxy/HTTP layers speak an HTTP `CONNECT` handshake. The SSH host key is
+//! checked against the user's `known_hosts` (or `RUSTGRID_KNOWN_HOSTS`) before anything is sent:
+//! a changed key is refused, and an unknown key is trusted on first use and recorded.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +19,13 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use rustgrid_core::{TunnelAuth, TunnelKind, TunnelLayer};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::task::JoinHandle;
+
+/// Forwarded connections accepted at once. A local listener has no authentication (the database
+/// client speaks its own protocol straight into it), so the cap keeps another local process from
+/// opening an unbounded number of forwards through the tunnel.
+const MAX_CONNECTIONS: usize = 16;
 
 /// A boxed, bidirectional byte stream (a TCP socket, an SSH channel, or a proxied socket).
 trait ByteStream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -37,6 +46,12 @@ impl Tunnel {
         target_host: String,
         target_port: u16,
     ) -> Result<Self, String> {
+        let first = layers
+            .first()
+            .ok_or_else(|| "the tunnel has no layers".to_string())?;
+        if first.host.trim().is_empty() {
+            return Err("the tunnel layer has no host".to_string());
+        }
         let listener = TcpListener::bind(("127.0.0.1", 0))
             .await
             .map_err(|error| format!("could not start the tunnel listener: {error}"))?;
@@ -44,11 +59,17 @@ impl Tunnel {
             .local_addr()
             .map_err(|error| format!("could not read the tunnel port: {error}"))?
             .port();
+        let permits = Arc::new(Semaphore::new(MAX_CONNECTIONS));
 
         let task = tokio::spawn(async move {
             loop {
                 let Ok((mut client, _peer)) = listener.accept().await else {
                     break;
+                };
+                // Drop the connection when the cap is reached instead of queueing more work: the
+                // database client will report the refused connection.
+                let Ok(permit) = permits.clone().try_acquire_owned() else {
+                    continue;
                 };
                 let layers = layers.clone();
                 let target_host = target_host.clone();
@@ -57,6 +78,7 @@ impl Tunnel {
                     {
                         let _ = tokio::io::copy_bidirectional(&mut client, &mut remote).await;
                     }
+                    drop(permit);
                 });
             }
         });
@@ -104,17 +126,117 @@ async fn open_stream(layers: &[TunnelLayer], target: (&str, u16)) -> Result<Stre
     Ok(stream)
 }
 
-/// The russh client handler. It accepts any host key; the connection is still encrypted, but the
-/// server identity is not pinned.
-struct Client;
+/// The file that records trusted SSH host keys. `RUSTGRID_KNOWN_HOSTS` overrides it (tests and
+/// portable installs); otherwise it is `<home>/.rustgrid/known_hosts`, kept separate from the
+/// user's OpenSSH file so RustGrid never rewrites `~/.ssh/known_hosts`.
+fn known_hosts_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("RUSTGRID_KNOWN_HOSTS") {
+        return PathBuf::from(path);
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    home.join(".rustgrid").join("known_hosts")
+}
+
+/// Create the record's parent directory with private permissions before it is written to.
+fn ensure_known_hosts_dir(path: &std::path::Path) {
+    let Some(directory) = path.parent() else {
+        return;
+    };
+    if std::fs::create_dir_all(directory).is_ok() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+}
+
+/// The russh client handler. The server's host key is checked against `known_hosts` before the
+/// session is used: a changed key is refused outright, and an unknown key is trusted on first use
+/// (and recorded), so a later man-in-the-middle with a different key is detected. Accepting every
+/// key here would make the tunnel encrypt to an attacker without any identity check.
+struct Client {
+    host: String,
+    port: u16,
+    known_hosts: PathBuf,
+}
+
+/// A host-key failure. `russh::client::connect_stream` returns `H::Error`, so this message (with
+/// the fingerprint and the file that holds the trust record) reaches the connection error.
+#[derive(Debug)]
+struct HostKeyError(String);
+
+impl std::fmt::Display for HostKeyError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for HostKeyError {}
+
+impl From<russh::Error> for HostKeyError {
+    fn from(error: russh::Error) -> Self {
+        Self(error.to_string())
+    }
+}
 
 impl russh::client::Handler for Client {
-    type Error = russh::Error;
+    type Error = HostKeyError;
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &russh::keys::PublicKeyOrCertificate,
+        server_public_key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
+        let russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } = server_public_key else {
+            // A certificate needs a CA policy to be meaningful; without one it is as unverified as
+            // a bare key, so refuse it rather than silently trusting it.
+            return Err(HostKeyError(
+                "the SSH server presented a host certificate; only plain host keys are accepted"
+                    .to_string(),
+            ));
+        };
+        let exists = self.known_hosts.exists();
+        match russh::keys::check_known_hosts_path(&self.host, self.port, key, &self.known_hosts) {
+            Ok(true) => Ok(true),
+            // The host is not recorded yet: trust on first use, then remember the key.
+            Ok(false) => self.learn(key),
+            // A missing file is the same first-use case; any other error (including a changed key)
+            // must not be papered over.
+            Err(_) if !exists => self.learn(key),
+            Err(error) => {
+                let fingerprint = key.fingerprint(russh::keys::HashAlg::Sha256);
+                Err(HostKeyError(format!(
+                    "the SSH host key for {}:{} does not match {} ({error}; fingerprint \
+                     {fingerprint}); refusing to connect — remove the stale line only if the \
+                     server key really changed",
+                    self.host,
+                    self.port,
+                    self.known_hosts.display()
+                )))
+            }
+        }
+    }
+}
+
+impl Client {
+    /// Record a first-use host key and accept it.
+    fn learn(&self, key: &russh::keys::PublicKey) -> Result<bool, HostKeyError> {
+        ensure_known_hosts_dir(&self.known_hosts);
+        russh::keys::known_hosts::learn_known_hosts_path(
+            &self.host,
+            self.port,
+            key,
+            &self.known_hosts,
+        )
+        .map_err(|error| {
+            HostKeyError(format!(
+                "the SSH host key is unknown and could not be recorded in {}: {error}",
+                self.known_hosts.display()
+            ))
+        })?;
         Ok(true)
     }
 }
@@ -170,7 +292,14 @@ async fn ssh_handshake(
         inactivity_timeout: Some(Duration::from_secs(30)),
         ..Default::default()
     });
-    let mut session = russh::client::connect_stream(config, stream, Client)
+    let known_hosts = known_hosts_path();
+    ensure_known_hosts_dir(&known_hosts);
+    let client = Client {
+        host: layer.host.clone(),
+        port: layer.port,
+        known_hosts,
+    };
+    let mut session = russh::client::connect_stream(config, stream, client)
         .await
         .map_err(|error| format!("SSH handshake failed: {error}"))?;
 
@@ -258,7 +387,12 @@ async fn http_connect(
 
     let status = String::from_utf8_lossy(&head);
     let status_line = status.lines().next().unwrap_or_default();
-    if !status_line.contains(" 200") {
+    // Parse the status line (`HTTP/1.1 200 Connection established`) instead of looking for a
+    // substring: a proxy that echoes " 200" inside a reason phrase must not be treated as success.
+    let mut parts = status_line.split_whitespace();
+    let _version = parts.next();
+    let code = parts.next().unwrap_or_default();
+    if code != "200" {
         return Err(format!("the proxy refused the connection: {status_line}"));
     }
 
@@ -372,4 +506,58 @@ async fn socks5_connect(
         .map_err(|error| format!("SOCKS5: could not read the bound address: {error}"))?;
 
     Ok(stream)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use russh::client::Handler as _;
+
+    /// Two throwaway Ed25519 host keys; only their public halves matter here.
+    const KEY_A: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEewHZED3qvkJj47wBd5IckaWuVnUgLf05hBrfoEq8JM";
+    const KEY_B: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKpj6q/vwJEomAHzwXBb5S+uGNbKsL/ZxwKadgWyw39p";
+
+    fn temp_known_hosts(label: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!(
+            "rustgrid-known-hosts-{label}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&path);
+        path
+    }
+
+    fn presented(key: &str) -> russh::keys::PublicKeyOrCertificate {
+        russh::keys::PublicKeyOrCertificate::PublicKey {
+            key: russh::keys::PublicKey::from_openssh(key).expect("parse test key"),
+            hash_alg: None,
+        }
+    }
+
+    fn client(known_hosts: &std::path::Path) -> Client {
+        Client {
+            host: "db.example".to_string(),
+            port: 22,
+            known_hosts: known_hosts.to_path_buf(),
+        }
+    }
+
+    #[tokio::test]
+    async fn first_use_is_learned_and_later_connections_are_pinned() {
+        let path = temp_known_hosts("learn");
+        let mut first = client(&path);
+        assert!(first.check_server_key(&presented(KEY_A)).await.unwrap());
+        assert!(path.exists());
+
+        // The recorded key matches on the next connection.
+        let mut second = client(&path);
+        assert!(second.check_server_key(&presented(KEY_A)).await.unwrap());
+
+        // A different server key is a hard failure, not a silent re-learn.
+        let mut third = client(&path);
+        assert!(third.check_server_key(&presented(KEY_B)).await.is_err());
+
+        let _ = std::fs::remove_file(&path);
+    }
 }
