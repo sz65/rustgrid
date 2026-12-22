@@ -41,7 +41,7 @@ pub(crate) fn find_bar_panel(theme: Theme) -> Div {
         .gap_1()
         .flex_none()
         .p_2()
-        .rounded(px(8.0))
+        .rounded(px(12.0))
         .bg(rgb(theme.dialog_bg))
         .border_1()
         .border_color(rgb(theme.border))
@@ -68,7 +68,7 @@ pub(crate) fn find_bar_search_box(
         .w(px(FIND_FIELD_WIDTH))
         .flex_none()
         .h(px(24.0))
-        .rounded(px(6.0))
+        .rounded(px(10.0))
         .bg(rgb(theme.input_bg))
         .border_1()
         .border_color(rgb(theme.border))
@@ -94,7 +94,7 @@ pub(crate) fn find_bar_box_toggle(
         .w(px(20.0))
         .h(px(20.0))
         .p_0()
-        .rounded(px(4.0))
+        .rounded(px(6.0))
         .when(active, |button| {
             button
                 .bg(rgb(theme.tree_selected_bg))
@@ -137,7 +137,7 @@ pub(crate) fn find_bar_action(
         .w(px(22.0))
         .h(px(22.0))
         .p_0()
-        .rounded(px(4.0))
+        .rounded(px(6.0))
         .when(!enabled, |button| button.disabled(true))
         .on_click(on_click)
         .child(
@@ -171,7 +171,7 @@ pub(crate) fn find_bar_toggle(
         .w(px(22.0))
         .h(px(22.0))
         .p_0()
-        .rounded(px(4.0))
+        .rounded(px(6.0))
         .when(active, |button| {
             button
                 .bg(rgb(theme.tree_selected_bg))

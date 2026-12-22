@@ -689,7 +689,7 @@ impl PrivilegeManager {
             .flex_col()
             .max_h(px(360.0))
             .overflow_y_scroll()
-            .rounded(px(6.0))
+            .rounded(px(10.0))
             .bg(rgb(0x0d1117))
             .p_3();
         for line in preview.lines() {
@@ -737,7 +737,7 @@ impl PrivilegeManager {
             .bg(rgb(theme.dialog_bg))
             .border_1()
             .border_color(rgb(theme.border))
-            .rounded(px(8.0))
+            .rounded(px(12.0))
             .shadow(ui::dialog_shadow())
             .child(header)
             .child(code)
@@ -802,7 +802,7 @@ impl PrivilegeManager {
             .bg(rgb(theme.dialog_bg))
             .border_1()
             .border_color(rgb(theme.border))
-            .rounded(px(8.0))
+            .rounded(px(12.0))
             .shadow(ui::dialog_shadow())
             .child(
                 div()
@@ -1038,7 +1038,7 @@ impl PrivilegeManager {
                     .h(px(PM_OBJECT_ROW_HEIGHT))
                     .px_2()
                     .flex_none()
-                    .rounded(px(4.0))
+                    .rounded(px(6.0))
                     .cursor_pointer()
                     .when(selected, move |style| {
                         style
@@ -1105,7 +1105,7 @@ impl PrivilegeManager {
                                 .pl(px(PM_TABLE_INDENT))
                                 .pr_2()
                                 .flex_none()
-                                .rounded(px(4.0))
+                                .rounded(px(6.0))
                                 .cursor_pointer()
                                 .when(selected, move |style| {
                                     style
@@ -1156,7 +1156,7 @@ impl PrivilegeManager {
                             .pl(px(PM_TABLE_INDENT))
                             .pr_2()
                             .flex_none()
-                            .rounded(px(4.0))
+                            .rounded(px(6.0))
                             .cursor_pointer()
                             .when(selected, move |style| {
                                 style
@@ -1285,7 +1285,7 @@ impl PrivilegeManager {
                         .justify_center()
                         .h(px(28.0))
                         .px_3()
-                        .rounded(px(4.0))
+                        .rounded(px(6.0))
                         .text_size(px(12.0))
                         .cursor_pointer()
                         .when(active_preset, move |style| {
@@ -1425,7 +1425,7 @@ impl PrivilegeManager {
                 .h(px(PM_ROW_HEIGHT))
                 .px_2()
                 .flex_none()
-                .rounded(px(4.0))
+                .rounded(px(6.0))
                 .cursor_pointer()
                 .when(is_active, move |style| {
                     style.bg(rgb(theme.tree_selected_bg))
@@ -1467,7 +1467,7 @@ impl PrivilegeManager {
                         .flex_none()
                         .px_2()
                         .py_0p5()
-                        .rounded(px(9.0))
+                        .rounded(px(12.0))
                         .text_size(px(10.5))
                         .bg(rgb(theme.tree_hover_bg))
                         .text_color(rgb(theme.primary))
@@ -1578,7 +1578,7 @@ impl PrivilegeManager {
                             )))
                             .flex_none()
                             .px_1()
-                            .rounded(px(3.0))
+                            .rounded(px(6.0))
                             .text_size(px(10.0))
                             .cursor_pointer()
                             .when(is_denied, move |style| {

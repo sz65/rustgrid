@@ -124,6 +124,7 @@ impl AppView {
             return;
         }
         if self.validate_form(cx) {
+            self.toast(ToastKind::Error, t!("form.fix_required").to_string(), cx);
             return;
         }
         let (profile, password, password_saved) = {
@@ -144,7 +145,9 @@ impl AppView {
                 Some(index) != self.editing && node.profile.name == profile.name
             });
         if duplicate {
-            self.test_status = TestStatus::Failed(t!("form.duplicate_name").to_string());
+            let message = t!("form.duplicate_name").to_string();
+            self.test_status = TestStatus::Failed(message.clone());
+            self.toast(ToastKind::Error, message, cx);
             cx.notify();
             return;
         }
@@ -170,6 +173,7 @@ impl AppView {
 
             self.persist_profiles(cx);
             self.persist_secrets(cx);
+            self.toast(ToastKind::Info, t!("connection.saved").to_string(), cx);
 
             if transport_unchanged && !visible_databases_changed {
                 // Nothing the live connection depends on changed; keep the session intact.
@@ -264,10 +268,15 @@ impl AppView {
                         view.persist_settings();
 
                         view.close_connection_window(cx);
+                        view.toast(ToastKind::Info, t!("connection.added").to_string(), cx);
                         view.load_databases(index, cx);
                     }
                     Err(error) => {
-                        view.test_status = TestStatus::Failed(super::widgets::error_text(&error));
+                        // The dialog shows the error inline; the toast makes a failed save visible
+                        // even when the footer is scrolled out of view.
+                        let message = super::widgets::error_text(&error);
+                        view.test_status = TestStatus::Failed(message.clone());
+                        view.toast(ToastKind::Error, message, cx);
                         cx.notify();
                     }
                 }

@@ -52,13 +52,15 @@ pub(crate) fn bar_title(text: impl Into<SharedString>, theme: Theme) -> impl Int
         .h_full()
         .child(
             img(ImageSource::Resource(Resource::Embedded("logo.png".into())))
-                .w(px(16.0))
-                .h(px(16.0))
-                .flex_none(),
+                .w(px(18.0))
+                .h(px(18.0))
+                .flex_none()
+                .rounded(px(5.0)),
         )
         .child(
             div()
-                .text_size(px(12.5))
+                .text_size(px(14.0))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(rgb(theme.text))
                 .child(text.into()),
         )

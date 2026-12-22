@@ -117,7 +117,7 @@ pub(crate) fn view_mode_toggle(
         .gap_0p5()
         .p_0p5()
         .flex_none()
-        .rounded(px(7.0))
+        .rounded(px(10.0))
         .bg(rgb(theme.button_bg))
         .border_1()
         .border_color(rgb(theme.border));
@@ -137,7 +137,7 @@ pub(crate) fn view_mode_toggle(
                 .w(px(26.0))
                 .h(px(22.0))
                 .flex_none()
-                .rounded(px(5.0))
+                .rounded(px(8.0))
                 .cursor_pointer()
                 .text_size(px(12.0))
                 .when(active, move |style| {
@@ -1312,7 +1312,7 @@ pub(crate) fn rename_field(theme: Theme, input: impl IntoElement + 'static) -> i
         .w_full()
         .h_full()
         .px_1()
-        .rounded(px(3.0))
+        .rounded(px(6.0))
         .bg(rgb(theme.input_bg))
         .border_1()
         .border_color(rgb(theme.brand))
@@ -1373,7 +1373,7 @@ pub(crate) fn marquee_rect(
             .top(top - bounds.top())
             .w(width)
             .h(height)
-            .rounded(px(2.0))
+            .rounded(px(4.0))
             .bg(rgba((theme.brand << 8) | 0x22))
             .border_1()
             .border_color(rgb(theme.brand)),

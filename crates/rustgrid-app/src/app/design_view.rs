@@ -2868,7 +2868,7 @@ impl TableDesignView {
                     .min_h(px(0.0))
                     .border_1()
                     .border_color(rgb(theme.border))
-                    .rounded(px(4.0))
+                    .rounded(px(6.0))
                     .overflow_hidden()
                     .child(editor),
             )
@@ -3410,7 +3410,7 @@ impl TableDesignView {
                         .w(px(INDEX_FIELD_OPTION_WIDTH))
                         .h(px(18.0))
                         .flex_none()
-                        .rounded(px(4.0))
+                        .rounded(px(6.0))
                         .border_1()
                         .border_color(rgb(theme.border))
                         .bg(rgb(theme.input_bg))

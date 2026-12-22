@@ -929,7 +929,7 @@ impl AppView {
                             .px_2()
                             .flex()
                             .items_center()
-                            .rounded(px(4.0))
+                            .rounded(px(6.0))
                             .border_1()
                             .border_color(rgb(theme.border))
                             .bg(rgb(theme.input_bg))

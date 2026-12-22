@@ -928,7 +928,7 @@ impl ExtensionManager {
                     .justify_center()
                     .h(px(22.0))
                     .px_2()
-                    .rounded(px(5.0))
+                    .rounded(px(8.0))
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .when(active, move |style| {
@@ -1581,7 +1581,7 @@ impl ExtensionManager {
                     .h(px(110.0))
                     .min_h(px(0.0))
                     .overflow_hidden()
-                    .rounded(px(6.0))
+                    .rounded(px(10.0))
                     .border_1()
                     .border_color(rgb(theme.border))
                     .bg(rgb(theme.editor_bg))

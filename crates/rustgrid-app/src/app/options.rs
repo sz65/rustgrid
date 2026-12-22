@@ -305,7 +305,7 @@ pub(super) fn settings_card(theme: Theme) -> Div {
         .flex_col()
         .flex_none()
         .w_full()
-        .rounded(px(8.0))
+        .rounded(px(12.0))
         .border_1()
         .border_color(rgb(theme.border))
         .bg(rgb(theme.dialog_face))
@@ -1102,7 +1102,7 @@ impl AppView {
             .gap_2()
             .h(px(30.0))
             .px(px(10.0))
-            .rounded(px(6.0))
+            .rounded(px(10.0))
             .flex_none()
             .cursor_pointer()
             .text_size(px(12.5))
@@ -1673,7 +1673,7 @@ impl AppView {
                 .w(px(22.0))
                 .h(px(22.0))
                 .flex_none()
-                .rounded(px(4.0))
+                .rounded(px(6.0))
                 .text_size(px(12.0))
                 .text_color(rgb(theme.text_muted))
                 .when(visible, |button| {
@@ -1712,7 +1712,7 @@ impl AppView {
                     .h(px(24.0))
                     .px_2()
                     .flex_none()
-                    .rounded(px(5.0))
+                    .rounded(px(8.0))
                     .border_1()
                     .border_color(rgb(if recording {
                         theme.brand
@@ -2000,7 +2000,7 @@ impl AppView {
         .when(
             self.options_highlight == Some(OPTIONS_MAX_STATEMENTS),
             |row| {
-                row.rounded(px(6.0))
+                row.rounded(px(10.0))
                     .border_1()
                     .border_color(rgb(theme.primary))
                     .bg(rgba(theme.primary << 8 | 0x1f))

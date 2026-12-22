@@ -1,20 +1,22 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f97316"/>
-      <stop offset="1" stop-color="#c2410c"/>
+    <linearGradient id="tile" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#3aa0ff"/>
+      <stop offset="0.55" stop-color="#0a84ff"/>
+      <stop offset="1" stop-color="#5e5ce6"/>
+    </linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.04"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#tile)"/>
-  <g fill="#ffffff">
-    <rect x="29" y="29" width="20" height="20" rx="5"/>
-    <rect x="54" y="29" width="20" height="20" rx="5"/>
-    <rect x="79" y="29" width="20" height="20" rx="5"/>
-    <rect x="29" y="54" width="20" height="20" rx="5"/>
-    <rect x="79" y="54" width="20" height="20" rx="5"/>
-    <rect x="29" y="79" width="20" height="20" rx="5"/>
-    <rect x="54" y="79" width="20" height="20" rx="5"/>
-    <rect x="79" y="79" width="20" height="20" rx="5"/>
+  <rect x="3" y="3" width="122" height="122" rx="30" fill="url(#tile)"/>
+  <rect x="3" y="3" width="122" height="122" rx="30" fill="url(#gloss)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="64" cy="42" rx="31" ry="10.5" fill="#ffffff" fill-opacity="0.16"/>
+    <path d="M33 42v41c0 5.8 13.9 10.5 31 10.5s31-4.7 31-10.5V42"/>
+    <path d="M33 63c0 5.8 13.9 10.5 31 10.5s31-4.7 31-10.5"/>
   </g>
-  <rect x="54" y="54" width="20" height="20" rx="5" fill="#2563eb"/>
+  <circle cx="64" cy="84" r="3.6" fill="#ffffff"/>
 </svg>

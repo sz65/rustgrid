@@ -500,7 +500,7 @@ pub(super) fn checkbox_box(checked: bool, theme: Theme) -> impl IntoElement {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(3.0))
+        .rounded(px(6.0))
         .border_1()
         .border_color(rgb(if checked { theme.primary } else { theme.border }))
         .bg(rgb(if checked {
@@ -598,7 +598,7 @@ pub(super) fn busy_overlay(
                 .gap_2()
                 .px_5()
                 .py_4()
-                .rounded(px(10.0))
+                .rounded(px(12.0))
                 .bg(rgb(theme.dialog_bg))
                 .border_1()
                 .border_color(rgb(theme.border))
@@ -630,17 +630,18 @@ pub(super) fn dialog_shadow() -> Vec<BoxShadow> {
     }]
 }
 
-/// The very soft shadow used by the filter builder's cards and floating pills, matching the
-/// reference design's `shadow-[0_2px_8px_-2px_rgba(15,23,42,0.06)]`.
+/// The soft card shadow used by iOS-style cards, sheets and floating pills. iOS keeps elevation
+/// low: a 2px offset, a wide 14px blur and ~8% black, so a card reads as a surface without a hard
+/// edge.
 pub(super) fn soft_shadow() -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: rgba(0x0f172a0f).into(),
+        color: rgba(0x00000014).into(),
         offset: Point {
             x: px(0.0),
             y: px(2.0),
         },
-        blur_radius: px(8.0),
-        spread_radius: px(-2.0),
+        blur_radius: px(14.0),
+        spread_radius: px(0.0),
         inset: false,
     }]
 }

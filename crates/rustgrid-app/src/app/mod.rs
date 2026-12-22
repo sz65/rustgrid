@@ -5393,7 +5393,7 @@ impl AppView {
             .w(px(20.0))
             .h(px(18.0))
             .flex_none()
-            .rounded(px(2.0))
+            .rounded(px(4.0))
             .cursor_pointer()
             .text_color(rgb(color))
             .when(open, move |style| style.bg(rgb(theme.tree_selected_bg)))
@@ -5962,12 +5962,15 @@ impl Render for AppView {
                 state
             }
         };
+        // iOS-style surface: the window background is the grouped canvas, and every pane floats as
+        // a white card with a 16px radius and the soft card shadow from `ui::soft_shadow`.
         let body = div()
             .flex()
             .flex_1()
             .w_full()
             .min_h(px(0.0))
             .overflow_hidden()
+            .p(px(8.0))
             .child(
                 h_resizable("main-panes")
                     .with_state(&panes)
@@ -5977,16 +5980,42 @@ impl Render for AppView {
                             .size(px(self.sidebar_host.read(cx).width()))
                             .size_range(px(SIDEBAR_MIN_WIDTH)..px(SIDEBAR_MAX_WIDTH))
                             .fixed()
-                            .child(self.sidebar_host.clone()),
+                            .child(
+                                div()
+                                    .size_full()
+                                    .rounded(px(16.0))
+                                    .overflow_hidden()
+                                    .bg(rgb(theme.sidebar_bg))
+                                    .shadow(ui::soft_shadow())
+                                    .child(self.sidebar_host.clone()),
+                            ),
                     )
-                    .child(resizable_panel().child(self.render_content(window, cx)))
+                    .child(
+                        resizable_panel().child(
+                            div()
+                                .size_full()
+                                .rounded(px(16.0))
+                                .overflow_hidden()
+                                .bg(rgb(theme.sidebar_bg))
+                                .shadow(ui::soft_shadow())
+                                .child(self.render_content(window, cx)),
+                        ),
+                    )
                     .child(
                         resizable_panel()
                             .visible(self.info_open || self.form_open)
                             .size(px(self.info_pane.read(cx).width()))
                             .size_range(px(INFO_MIN_WIDTH)..px(INFO_MAX_WIDTH))
                             .fixed()
-                            .child(self.info_pane.clone()),
+                            .child(
+                                div()
+                                    .size_full()
+                                    .rounded(px(16.0))
+                                    .overflow_hidden()
+                                    .bg(rgb(theme.sidebar_bg))
+                                    .shadow(ui::soft_shadow())
+                                    .child(self.info_pane.clone()),
+                            ),
                     ),
             );
 
@@ -6005,7 +6034,7 @@ impl Render for AppView {
             .rounded_bl(window_radii.bottom_left)
             .rounded_br(window_radii.bottom_right)
             .text_color(rgb(theme.text))
-            .text_size(px(12.5))
+            .text_size(px(13.0))
             // A file dragged onto the window opens through the generic drop frame (SQLite today).
             // The move handler only flips the scrim on a change, so a drag over the window costs no
             // repaints beyond the one it needs; `on_drop` receives the platform paths through

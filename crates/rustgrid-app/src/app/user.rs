@@ -190,7 +190,7 @@ impl AppView {
             .gap_0p5()
             .p_0p5()
             .flex_none()
-            .rounded(px(7.0))
+            .rounded(px(10.0))
             .bg(rgb(theme.button_bg))
             .border_1()
             .border_color(rgb(theme.border));
@@ -210,7 +210,7 @@ impl AppView {
                     .h(px(22.0))
                     .px_2()
                     .flex_none()
-                    .rounded(px(5.0))
+                    .rounded(px(8.0))
                     .cursor_pointer()
                     .text_size(px(12.0))
                     .when(active, move |style| {

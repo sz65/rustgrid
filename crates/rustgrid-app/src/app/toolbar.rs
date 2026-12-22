@@ -479,11 +479,11 @@ impl AppView {
             // A minimum width keeps the short (mostly 2-character) labels on a common grid, but the
             // button grows past it for longer localized labels (e.g. "New Connection") so the text
             // never wraps onto a second line.
-            .min_w(px(62.0))
+            .min_w(px(60.0))
             .px_2()
             .flex_none()
-            .h(px(52.0))
-            .rounded_sm()
+            .h(px(50.0))
+            .rounded(px(12.0))
             .when(enabled, |style| style.cursor_pointer())
             .text_color(rgb(text_color))
             .when(active, move |style| style.bg(rgb(theme.brand_muted)))
@@ -500,8 +500,8 @@ impl AppView {
                     .child(
                         svg()
                             .path(icon)
-                            .w(px(22.0))
-                            .h(px(22.0))
+                            .w(px(20.0))
+                            .h(px(20.0))
                             .flex_none()
                             .text_color(rgb(text_color)),
                     )
@@ -516,7 +516,7 @@ impl AppView {
                         )
                     }),
             )
-            .child(div().text_size(px(11.0)).whitespace_nowrap().child(label))
+            .child(div().text_size(px(12.0)).whitespace_nowrap().child(label))
     }
 
     /// The `(connection_index, database_index)` implied by the connection tree's current

@@ -43,6 +43,10 @@ name: Release
 
 on:
   push:
+    # `main` builds the archives as downloadable artifacts without publishing a release; a `v*`
+    # tag additionally publishes the GitHub Release (and mirrors it to CNB upstream).
+    branches:
+      - main
     tags:
       - "v*"
   # Allow a manual run from the Actions tab (builds the archives without publishing a release).

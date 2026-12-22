@@ -3895,7 +3895,7 @@ pub(super) fn tree_marquee_element(
             .top(top)
             .w(width)
             .h(height)
-            .rounded(px(2.0))
+            .rounded(px(4.0))
             .bg(rgba((theme.brand << 8) | 0x22))
             .border_1()
             .border_color(rgb(theme.brand)),

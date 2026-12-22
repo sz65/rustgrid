@@ -956,7 +956,7 @@ impl AppView {
                                 img(ImageSource::Resource(Resource::Embedded("logo.png".into())))
                                     .w(px(48.0))
                                     .h(px(48.0))
-                                    .rounded(px(12.0))
+                                    .rounded(px(14.0))
                                     .flex_none(),
                             )
                             .child(
@@ -1187,7 +1187,7 @@ impl AppView {
                         .w_full()
                         .max_h(px(280.0))
                         .p_3()
-                        .rounded(px(8.0))
+                        .rounded(px(12.0))
                         .border_1()
                         .border_color(rgb(theme.border))
                         .bg(rgb(theme.dialog_face))
