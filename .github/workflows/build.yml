@@ -1,6 +1,6 @@
-# Build the six platform archives on every push to `main` and on demand. This is deliberately
-# separate from `release.yml`: it never publishes a GitHub Release, so it needs no tag and no
-# signing secret, and it keeps `contents: read` (upload-artifact only needs `actions: read`).
+# Build the macOS archives (arm64 + x64) on every push to `main` and on demand. This is
+# deliberately separate from `release.yml`: it never publishes a GitHub Release, so it needs no tag
+# and no signing secret, and it keeps `contents: read` (upload-artifact only needs `actions: read`).
 name: Build
 
 on:
@@ -13,7 +13,6 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
-  UPX_VERSION: "5.3.0"
 
 jobs:
   # GitHub's release download URL only answers a redirect and that CDN target times out (504) from
@@ -21,67 +20,21 @@ jobs:
   # through `api.github.com/.../releases/assets/{id}`. One x64 job does it for every platform: the
   # packer must match the runner's architecture (an amd64 UPX on an x64 runner, an arm64 UPX on the
   # arm64 one), and Windows' win64 packer runs on the arm64 runner through x64 emulation.
-  fetch-upx:
-    name: Fetch UPX
-    runs-on: ubuntu-22.04
-    steps:
-      - name: Download UPX
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          api="https://api.github.com/repos/upx/upx/releases/tags/v${UPX_VERSION}"
-          fetch() {
-            id=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$api" \
-              | jq -r --arg name "$1" '.assets[] | select(.name == $name) | .id')
-            test -n "$id" && test "$id" != "null"
-            curl -fsSL --retry 5 --retry-delay 2 --retry-all-errors \
-              -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/octet-stream" \
-              -o "$2" "https://api.github.com/repos/upx/upx/releases/assets/$id"
-          }
-          fetch "upx-${UPX_VERSION}-amd64_linux.tar.xz" amd64.tar.xz
-          fetch "upx-${UPX_VERSION}-arm64_linux.tar.xz" arm64.tar.xz
-          fetch "upx-${UPX_VERSION}-win64.zip" win64.zip
-          tar -xJf amd64.tar.xz
-          tar -xJf arm64.tar.xz
-          unzip -q win64.zip -d win64
-          mkdir -p upx-tool
-          cp "$(find . -type f -path '*amd64*' -name upx | head -n 1)" upx-tool/upx-linux-amd64
-          cp "$(find . -type f -path '*arm64*' -name upx | head -n 1)" upx-tool/upx-linux-arm64
-          cp "$(find win64 -type f -name upx.exe | head -n 1)" upx-tool/upx.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: upx-tools
-          path: upx-tool
-
   build:
     name: Build ${{ matrix.target }}
-    needs: fetch-upx
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            platform: windows-x64
-          - os: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            platform: windows-arm64
+          # macOS only for now: both arches are built on the arm64 runner (see the header note).
+          # The x86_64 std is installed by the `Install Rust` step below.
           - os: macos-15
             target: aarch64-apple-darwin
             platform: macos-arm64
-          # Cross-compiled from the same arm64 runner; see the header note. The x86_64 std is
-          # installed by the `Install Rust` step below.
           - os: macos-15
             target: x86_64-apple-darwin
             platform: macos-x64
-          - os: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            platform: linux-x64
-          - os: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-            platform: linux-arm64
     steps:
       - uses: actions/checkout@v4
 
