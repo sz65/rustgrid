@@ -102,14 +102,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS only for now: both arches are built on the arm64 runner (see the header note).
-          # The x86_64 std is installed by the `Install Rust` step below.
+          # Apple Silicon only: a single arm64 build on the macos-15 runner.
           - os: macos-15
             target: aarch64-apple-darwin
             platform: macos-arm64
-          - os: macos-15
-            target: x86_64-apple-darwin
-            platform: macos-x64
     steps:
       - uses: actions/checkout@v4
 

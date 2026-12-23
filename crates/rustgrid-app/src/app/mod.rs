@@ -6012,7 +6012,7 @@ impl Render for AppView {
                                     .size_full()
                                     .rounded(px(16.0))
                                     .overflow_hidden()
-                                    .bg(rgb(theme.sidebar_bg))
+                                    .bg(rgb(theme.editor_bg))
                                     .shadow(ui::soft_shadow())
                                     .child(self.info_pane.clone()),
                             ),

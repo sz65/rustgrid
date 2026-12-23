@@ -635,12 +635,12 @@ pub(super) fn dialog_shadow() -> Vec<BoxShadow> {
 /// edge.
 pub(super) fn soft_shadow() -> Vec<BoxShadow> {
     vec![BoxShadow {
-        color: rgba(0x00000014).into(),
+        color: rgba(0x0000000a).into(),
         offset: Point {
             x: px(0.0),
             y: px(2.0),
         },
-        blur_radius: px(14.0),
+        blur_radius: px(10.0),
         spread_radius: px(0.0),
         inset: false,
     }]

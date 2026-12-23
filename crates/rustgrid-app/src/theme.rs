@@ -143,19 +143,19 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// The light palette follows iOS system colours: a grouped `#F2F2F7` canvas, white cards,
-    /// `#E5E5EA` separators, `#1C1C1E` text and the system blue `#007AFF` as the accent. The
-    /// secondary/system hues (green `#34C759`, orange `#FF9500`, purple `#AF52DE`, red `#FF3B30`)
-    /// keep database objects readable at a glance.
+    /// The light palette follows Banyan's native macOS look: a white content area against a
+    /// `#F5F5F7` sidebar, hairline `#E5E5EA` separators, `#1C1C1E` text and system blue `#007AFF`
+    /// for the accent and selected rows. Secondary/system hues (green `#34C759`, orange `#FF9500`,
+    /// purple `#AF52DE`, red `#FF3B30`) keep database objects readable at a glance.
     pub const fn light() -> Self {
         Self {
-            window_bg: 0xf2f2f7,
+            window_bg: 0xffffff,
             titlebar_bg: 0xffffff,
-            sidebar_bg: 0xffffff,
+            sidebar_bg: 0xf5f5f7,
             editor_bg: 0xffffff,
             toolbar_bg: 0xffffff,
-            header_bg: 0xf2f2f7,
-            row_alt_bg: 0xfafafc,
+            header_bg: 0xf5f5f7,
+            row_alt_bg: 0xfafafa,
             cell_edit_bg: 0xfff6d6,
             find_match_bg: 0xffe58f,
             find_active_bg: 0xffcc00,
@@ -165,25 +165,25 @@ impl Theme {
             dialog_face: 0xffffff,
             input_bg: 0xffffff,
             border: 0xe5e5ea,
-            grid_line: 0xf0f0f5,
+            grid_line: 0xececf0,
             text: 0x1c1c1e,
             text_muted: 0x8e8e93,
             text_null: 0xc7c7cc,
-            button_bg: 0xffffff,
-            button_hover_bg: 0xf2f2f7,
+            button_bg: 0xf2f2f7,
+            button_hover_bg: 0xe9e9ec,
             button_border: 0xe5e5ea,
             button_default_border: 0xc7c7cc,
-            scroll_track: 0xf2f2f7,
+            scroll_track: 0xf5f5f7,
             scroll_thumb: 0xc7c7cc,
             primary: 0x007aff,
             brand: 0x007aff,
-            brand_muted: 0xe5f1ff,
+            brand_muted: 0xe9e9ec,
             overlay: 0x00000059,
             tree_hover_bg: 0xf2f2f7,
-            tree_selected_bg: 0xe5f1ff,
-            tree_selected_text: 0x1c1c1e,
-            tree_active_bg: 0xd6e9ff,
-            tree_active_text: 0x1c1c1e,
+            tree_selected_bg: 0x007aff,
+            tree_selected_text: 0xffffff,
+            tree_active_bg: 0x007aff,
+            tree_active_text: 0xffffff,
             chevron: 0xc7c7cc,
             icon_connection: 0x007aff,
             icon_database: 0x8e8e93,
@@ -209,19 +209,18 @@ impl Theme {
         }
     }
 
-    /// The dark palette is iOS dark mode: a true black canvas with `#1C1C1E` cards, `#2C2C2E`
-    /// grouped surfaces, `#38383A` separators and the brighter system blue `#0A84FF`. Text is pure
-    /// white on black (iOS uses `label`/`secondaryLabel` rather than grey-on-grey), and the object
-    /// hues use the vivid dark-mode variants.
+    /// The dark palette is Banyan's dark mode: a uniform `#1C1C1E` window (not pure black) with
+    /// `#2C2C2E` grouped surfaces and pills, `#38383A` separators and the brighter system blue
+    /// `#0A84FF`. Object hues use the vivid dark-mode variants.
     pub const fn dark() -> Self {
         Self {
-            window_bg: 0x000000,
+            window_bg: 0x1c1c1e,
             titlebar_bg: 0x1c1c1e,
             sidebar_bg: 0x1c1c1e,
             editor_bg: 0x1c1c1e,
             toolbar_bg: 0x1c1c1e,
             header_bg: 0x2c2c2e,
-            row_alt_bg: 0x141416,
+            row_alt_bg: 0x232326,
             cell_edit_bg: 0x3a3a1c,
             find_match_bg: 0xffd60a,
             find_active_bg: 0xffcc00,
@@ -243,10 +242,10 @@ impl Theme {
             scroll_thumb: 0x48484a,
             primary: 0x0a84ff,
             brand: 0x0a84ff,
-            brand_muted: 0x123b5e,
+            brand_muted: 0x2c2c2e,
             overlay: 0x000000a6,
             tree_hover_bg: 0x2c2c2e,
-            tree_selected_bg: 0x123b5e,
+            tree_selected_bg: 0x0a84ff,
             tree_selected_text: 0xffffff,
             tree_active_bg: 0x0a84ff,
             tree_active_text: 0xffffff,
