@@ -23,6 +23,13 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
+    env:
+      # git on this self-hosted macOS runner intermittently fails clone/fetch with
+      # "Error in the HTTP2 framing layer" (network/proxy rejects HTTP/2); force HTTP/1.1 for
+      # every git process in the job, including actions/checkout.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: "http.version"
+      GIT_CONFIG_VALUE_0: "HTTP/1.1"
     strategy:
       fail-fast: false
       matrix:
