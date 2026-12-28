@@ -98,6 +98,11 @@ jobs:
     name: Build ${{ matrix.target }}
     needs: fetch-upx
     runs-on: ${{ matrix.os }}
+    env:
+      # Pin git to HTTP/1.1: the self-hosted runner's network rejects HTTP/2 framing.
+      GIT_CONFIG_COUNT: "1"
+      GIT_CONFIG_KEY_0: "http.version"
+      GIT_CONFIG_VALUE_0: "HTTP/1.1"
     strategy:
       fail-fast: false
       matrix:
