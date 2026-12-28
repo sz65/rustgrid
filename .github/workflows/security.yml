@@ -12,9 +12,6 @@ on:
 
 permissions:
   contents: read
-  # rustsec/audit-check uploads its report as a check run. Without this it fails with
-  # "Resource not accessible by integration" even when the audit itself succeeded.
-  checks: write
 
 jobs:
   audit:
@@ -22,9 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: rustsec/audit-check@v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --locked
+      # Run the CLI instead of `rustsec/audit-check` (v2): that action packs the whole report into
+      # a single check-run body and GitHub rejects it once the tree has many advisories
+      # ("Only 65535 characters are allowed; 106628 were supplied"). The CLI prints the same
+      # report to the job log and fails on vulnerabilities without that 64 KB ceiling.
+      - name: Run cargo audit
+        run: cargo audit
 
   deny:
     name: cargo deny (advisories)
