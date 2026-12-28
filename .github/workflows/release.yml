@@ -103,7 +103,7 @@ jobs:
       matrix:
         include:
           # Apple Silicon only: a single arm64 build on the macos-15 runner.
-          - os: macos-15
+          - os: macos-14
             target: aarch64-apple-darwin
             platform: macos-arm64
     steps:
