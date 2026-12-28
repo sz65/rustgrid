@@ -102,13 +102,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # TEMPORARY: GitHub-hosted arm64 macOS runners are not available to this account
-          # ("The configuration 'macos-14-arm64-us-default' is not supported"), so this build runs
-          # on the x64 macOS image to prove the pipeline. The native arm64 build moves to a
-          # self-hosted runner once one is registered.
-          - os: macos-15-intel
-            target: x86_64-apple-darwin
-            platform: macos-x64
+          # Native Apple Silicon build on the self-hosted macOS arm64 runner: GitHub-hosted arm64
+          # macOS runners are not available to this account ("The configuration
+          # 'macos-14-arm64-us-default' is not supported").
+          - os: [self-hosted, macOS, ARM64]
+            target: aarch64-apple-darwin
+            platform: macos-arm64
     steps:
       - uses: actions/checkout@v4
 
