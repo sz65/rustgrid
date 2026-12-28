@@ -94,7 +94,6 @@ jobs:
         if: steps.token.outputs.enabled == 'true'
         env:
           TAG: ${{ inputs.tag }}
-        env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
         run: |
           set -euo pipefail
